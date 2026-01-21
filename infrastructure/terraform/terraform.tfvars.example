@@ -1,0 +1,36 @@
+# AWS Utilization Report - Terraform Variables Example
+# ====================================================
+# Copy this file to terraform.tfvars and customize
+
+# General Settings
+aws_region    = "us-east-1"
+environment   = "prod"
+function_name = "aws-utilization-report"
+
+# S3 Settings
+create_s3_bucket      = true
+s3_bucket_name        = "my-company-utilization-reports"
+s3_prefix             = "utilization-reports/"
+report_retention_days = 90
+
+# Lambda Settings
+lambda_timeout     = 900  # 15 minutes
+lambda_memory      = 512
+log_retention_days = 30
+
+# Report Settings
+report_frequency   = "weekly"
+threshold_warning  = 50
+threshold_critical = 70
+
+# Schedule Settings
+# Every Monday at 6 AM UTC
+schedule_expression = "cron(0 6 ? * MON *)"
+
+# Notification Settings
+enable_email     = true
+enable_sns       = false
+create_sns_topic = false
+sns_topic_arn    = ""
+email_recipients = ["team@example.com", "ops@example.com"]
+smtp_secret_name = "utilization-report-smtp"

@@ -1,0 +1,43 @@
+# AWS SAM Configuration
+# =====================
+# Copy this file to samconfig.toml and customize
+
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "aws-utilization-report"
+resolve_s3 = true
+s3_prefix = "aws-utilization-report"
+region = "us-east-1"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+disable_rollback = false
+
+parameter_overrides = [
+    "Environment=prod",
+    "S3BucketName=my-company-utilization-reports",
+    "S3Prefix=utilization-reports/",
+    "ReportRetentionDays=90",
+    "ReportFrequency=weekly",
+    "ThresholdWarning=50",
+    "ThresholdCritical=70",
+    "ScheduleExpression=cron(0 6 ? * MON *)",
+    "EnableEmail=true",
+    "EnableSNS=false",
+    "SMTPSecretName=utilization-report-smtp",
+    "LambdaMemory=512",
+    "LambdaTimeout=900",
+    "LogRetentionDays=30"
+]
+
+tags = "Project=\"aws-utilization-report\" Environment=\"prod\" ManagedBy=\"sam\""
+
+[default.build.parameters]
+cached = true
+parallel = true
+
+[default.validate.parameters]
+lint = true
+
+[default.sync.parameters]
+watch = true

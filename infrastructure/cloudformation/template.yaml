@@ -1,0 +1,326 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  AWS Utilization Report
+  Automated infrastructure utilization reporting for EC2, RDS, and ECS services.
+
+# -----------------------------------------------------
+# Metadata
+# -----------------------------------------------------
+Metadata:
+  AWS::ServerlessRepo::Application:
+    Name: aws-utilization-report
+    Description: Automated AWS infrastructure utilization reporting
+    Author: p05-cloud
+    SpdxLicenseId: MIT
+    LicenseUrl: ../../LICENSE
+    ReadmeUrl: ../../README.md
+    Labels: ['aws', 'utilization', 'report', 'ec2', 'rds', 'ecs', 'cloudwatch']
+    HomePageUrl: https://github.com/p05-cloud/aws-utilization-report
+    SemanticVersion: 1.0.0
+    SourceCodeUrl: https://github.com/p05-cloud/aws-utilization-report
+
+# -----------------------------------------------------
+# Parameters
+# -----------------------------------------------------
+Parameters:
+  # General
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Environment name
+
+  # S3 Settings
+  S3BucketName:
+    Type: String
+    Description: S3 bucket name for storing reports
+    MinLength: 3
+    MaxLength: 63
+
+  S3Prefix:
+    Type: String
+    Default: utilization-reports/
+    Description: S3 prefix/folder for reports
+
+  ReportRetentionDays:
+    Type: Number
+    Default: 90
+    MinValue: 1
+    MaxValue: 365
+    Description: Number of days to retain reports
+
+  # Report Settings
+  ReportFrequency:
+    Type: String
+    Default: weekly
+    AllowedValues:
+      - daily
+      - weekly
+      - monthly
+    Description: Report generation frequency
+
+  ThresholdWarning:
+    Type: Number
+    Default: 50
+    MinValue: 0
+    MaxValue: 100
+    Description: Warning threshold percentage (orange highlight)
+
+  ThresholdCritical:
+    Type: Number
+    Default: 70
+    MinValue: 0
+    MaxValue: 100
+    Description: Critical threshold percentage (red highlight)
+
+  # Schedule Settings
+  ScheduleExpression:
+    Type: String
+    Default: cron(0 6 ? * MON *)
+    Description: EventBridge schedule expression (e.g., cron(0 6 ? * MON *) for every Monday at 6 AM UTC)
+
+  # Notification Settings
+  EnableEmail:
+    Type: String
+    Default: 'true'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Enable email notifications
+
+  EnableSNS:
+    Type: String
+    Default: 'false'
+    AllowedValues:
+      - 'true'
+      - 'false'
+    Description: Enable SNS notifications
+
+  SNSTopicArn:
+    Type: String
+    Default: ''
+    Description: ARN of SNS topic for notifications (optional)
+
+  SMTPSecretName:
+    Type: String
+    Default: utilization-report-smtp
+    Description: Name of Secrets Manager secret containing SMTP credentials
+
+  # Lambda Settings
+  LambdaMemory:
+    Type: Number
+    Default: 512
+    MinValue: 128
+    MaxValue: 3008
+    Description: Lambda function memory in MB
+
+  LambdaTimeout:
+    Type: Number
+    Default: 900
+    MinValue: 60
+    MaxValue: 900
+    Description: Lambda function timeout in seconds
+
+  LogRetentionDays:
+    Type: Number
+    Default: 30
+    AllowedValues:
+      - 1
+      - 3
+      - 5
+      - 7
+      - 14
+      - 30
+      - 60
+      - 90
+      - 120
+      - 150
+      - 180
+      - 365
+    Description: CloudWatch log retention in days
+
+# -----------------------------------------------------
+# Conditions
+# -----------------------------------------------------
+Conditions:
+  CreateSNSTopic: !Equals [!Ref SNSTopicArn, '']
+  EnableSNSNotification: !Equals [!Ref EnableSNS, 'true']
+
+# -----------------------------------------------------
+# Resources
+# -----------------------------------------------------
+Resources:
+  # S3 Bucket
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref S3BucketName
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldReports
+            Status: Enabled
+            ExpirationInDays: !Ref ReportRetentionDays
+            NoncurrentVersionExpirationInDays: 30
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: Project
+          Value: aws-utilization-report
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Lambda Function
+  ReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: aws-utilization-report
+      Description: Generates AWS infrastructure utilization reports
+      Runtime: python3.11
+      Handler: lambda_function.handler
+      CodeUri: ../../src/
+      MemorySize: !Ref LambdaMemory
+      Timeout: !Ref LambdaTimeout
+      Environment:
+        Variables:
+          S3_BUCKET: !Ref S3BucketName
+          S3_PREFIX: !Ref S3Prefix
+          REPORT_FREQUENCY: !Ref ReportFrequency
+          THRESHOLD_WARNING: !Ref ThresholdWarning
+          THRESHOLD_CRITICAL: !Ref ThresholdCritical
+          ENABLE_EMAIL: !Ref EnableEmail
+          ENABLE_SNS: !Ref EnableSNS
+          SNS_TOPIC_ARN: !If
+            - CreateSNSTopic
+            - !If [EnableSNSNotification, !Ref AlertsTopic, '']
+            - !Ref SNSTopicArn
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: EC2Permissions
+              Effect: Allow
+              Action:
+                - ec2:DescribeInstances
+                - ec2:DescribeVolumes
+              Resource: '*'
+            - Sid: RDSPermissions
+              Effect: Allow
+              Action:
+                - rds:DescribeDBInstances
+              Resource: '*'
+            - Sid: ECSPermissions
+              Effect: Allow
+              Action:
+                - ecs:ListClusters
+                - ecs:ListServices
+                - ecs:DescribeServices
+              Resource: '*'
+            - Sid: CloudWatchPermissions
+              Effect: Allow
+              Action:
+                - cloudwatch:GetMetricStatistics
+                - cloudwatch:ListMetrics
+              Resource: '*'
+            - Sid: AutoScalingPermissions
+              Effect: Allow
+              Action:
+                - application-autoscaling:DescribeScalableTargets
+              Resource: '*'
+            - Sid: S3Permissions
+              Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+              Resource: !Sub 'arn:aws:s3:::${S3BucketName}/*'
+            - Sid: SecretsManagerPermissions
+              Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource: !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${SMTPSecretName}*'
+            - Sid: SESPermissions
+              Effect: Allow
+              Action:
+                - ses:SendRawEmail
+              Resource: '*'
+            - Sid: SNSPermissions
+              Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: '*'
+      Events:
+        ScheduledEvent:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref ScheduleExpression
+            Description: Scheduled trigger for utilization report
+            Enabled: true
+      Tags:
+        Project: aws-utilization-report
+        Environment: !Ref Environment
+
+  # CloudWatch Log Group
+  ReportFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ReportFunction}'
+      RetentionInDays: !Ref LogRetentionDays
+
+  # SNS Topic (optional)
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Condition: EnableSNSNotification
+    Properties:
+      TopicName: aws-utilization-report-alerts
+      DisplayName: AWS Utilization Report Alerts
+      Tags:
+        - Key: Project
+          Value: aws-utilization-report
+        - Key: Environment
+          Value: !Ref Environment
+
+# -----------------------------------------------------
+# Outputs
+# -----------------------------------------------------
+Outputs:
+  FunctionName:
+    Description: Lambda function name
+    Value: !Ref ReportFunction
+
+  FunctionArn:
+    Description: Lambda function ARN
+    Value: !GetAtt ReportFunction.Arn
+
+  S3BucketName:
+    Description: S3 bucket name for reports
+    Value: !Ref ReportsBucket
+
+  S3BucketArn:
+    Description: S3 bucket ARN
+    Value: !GetAtt ReportsBucket.Arn
+
+  LogGroupName:
+    Description: CloudWatch log group name
+    Value: !Ref ReportFunctionLogGroup
+
+  SNSTopicArn:
+    Description: SNS topic ARN (if created)
+    Condition: EnableSNSNotification
+    Value: !Ref AlertsTopic
+
+  InvokeCommand:
+    Description: AWS CLI command to manually invoke the function
+    Value: !Sub 'aws lambda invoke --function-name ${ReportFunction} --region ${AWS::Region} response.json'

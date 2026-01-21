@@ -1,0 +1,58 @@
+# Docker Compose for local development and testing
+# ================================================
+# Usage:
+#   docker-compose up --build
+#   docker-compose run --rm report --dry-run
+#   docker-compose run --rm report --output-dir /app/output
+
+version: '3.8'
+
+services:
+  report:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: aws-utilization-report
+    
+    # Mount AWS credentials (for local testing)
+    volumes:
+      - ~/.aws:/root/.aws:ro
+      - ../config:/app/config:ro
+      - ./output:/app/output
+    
+    # Environment variables
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_PROFILE=${AWS_PROFILE:-default}
+      - CONFIG_PATH=/app/config/config.yaml
+      - S3_BUCKET=${S3_BUCKET:-}
+      - REPORT_FREQUENCY=${REPORT_FREQUENCY:-weekly}
+      - THRESHOLD_WARNING=${THRESHOLD_WARNING:-50}
+      - THRESHOLD_CRITICAL=${THRESHOLD_CRITICAL:-70}
+      - ENABLE_EMAIL=${ENABLE_EMAIL:-false}
+      - ENABLE_SNS=${ENABLE_SNS:-false}
+    
+    # Override entrypoint for local testing
+    entrypoint: ["python", "scripts/run_local.py"]
+    command: ["--output-dir", "/app/output", "--no-email", "--no-sns"]
+
+  # Development container with shell access
+  dev:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: aws-utilization-report-dev
+    volumes:
+      - ~/.aws:/root/.aws:ro
+      - ../:/app
+    environment:
+      - AWS_REGION=${AWS_REGION:-us-east-1}
+      - AWS_PROFILE=${AWS_PROFILE:-default}
+    entrypoint: ["/bin/bash"]
+    stdin_open: true
+    tty: true
+
+# Network configuration (optional)
+networks:
+  default:
+    name: utilization-report-network

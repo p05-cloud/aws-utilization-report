@@ -1,0 +1,57 @@
+# AWS Utilization Report Configuration
+# =====================================
+# Copy this file to config.yaml and customize for your environment
+
+# Report Settings
+report:
+  name: "AWS Utilization Report"
+  # Frequency options: daily, weekly, monthly
+  frequency: "weekly"
+  # Timezone for date calculations (e.g., UTC, America/New_York, Asia/Kolkata)
+  timezone: "UTC"
+  # Services to include in the report
+  services:
+    ec2: true
+    rds: true
+    ecs: true
+
+# Threshold Settings (percentage)
+# Values at or above these thresholds will be highlighted
+thresholds:
+  # Orange highlight threshold
+  warning: 50
+  # Red highlight threshold
+  critical: 70
+
+# AWS Settings
+aws:
+  # AWS region for API calls
+  region: "us-east-1"
+  # S3 bucket for storing reports (required)
+  s3_bucket: "my-reports-bucket"
+  # S3 prefix/folder for reports
+  s3_prefix: "utilization-reports/"
+
+# Notification Settings
+notifications:
+  # Email notification configuration
+  email:
+    enabled: true
+    # SMTP server settings (for AWS SES)
+    smtp_host: "email-smtp.us-east-1.amazonaws.com"
+    smtp_port: 587
+    # Sender email address (must be verified in SES)
+    sender: "reports@example.com"
+    # List of recipient email addresses
+    recipients:
+      - "team@example.com"
+      - "ops@example.com"
+    # AWS Secrets Manager key containing SMTP credentials
+    # Secret should contain: {"smtp_username": "...", "smtp_password": "..."}
+    secrets_manager_key: "utilization-report-smtp"
+
+  # SNS notification configuration
+  sns:
+    enabled: false
+    # SNS topic ARN for notifications
+    topic_arn: "arn:aws:sns:us-east-1:123456789012:utilization-alerts"
